@@ -1,7 +1,7 @@
 """収集 → 選定 → 保存 → 通知 の1回分。"""
 from concurrent.futures import ThreadPoolExecutor
 
-from . import curate, db, notify, settings
+from . import config, curate, db, discord_bot, notify, settings
 from .collect import collect
 from .fetch import fetch_body
 from .log import log
@@ -24,6 +24,7 @@ def run(trigger="manual", dry_run=False):
                 return None
             if db.succeeded_on(day):
                 log("[run] 今日の分は配信済み")
+                discord_bot.post_pending(day)  # 前の実行で送れなかった分だけ
                 return None
     run_id = None if dry_run else db.start_run(day, trigger)
     collected = 0
@@ -37,7 +38,9 @@ def run(trigger="manual", dry_run=False):
             if run_id:
                 db.finish_run(run_id, "empty", 0, 0, "新しい記事がありません")
             return []
-        ctx = curate.user_context(s["interests"])
+        if not dry_run:
+            discord_bot.sync_feedback()
+        ctx = curate.user_context(config.INTERESTS or s["interests"])
         cands = curate.shortlist(arts, ctx, s["sources"])
         log(f"[run] 候補 {len(cands)}本")
         if not cands:
@@ -52,7 +55,10 @@ def run(trigger="manual", dry_run=False):
             return picks
         db.save_articles(picks, day)
         db.mark_seen(u for p in picks for u in (p["url"], p.get("gnews_url")))
-        notify.send(picks, day, s["discord_webhook"])
+        if discord_bot.enabled():
+            discord_bot.post_pending(day)
+        else:
+            notify.send(picks, day, s["discord_webhook"])
         db.finish_run(run_id, "ok" if picks else "empty", collected, len(picks))
         log(f"[run] 配信 {len(picks)}本")
         return picks

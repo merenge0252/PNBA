@@ -59,6 +59,12 @@ AI を呼ぶのは1日2回です。
 設定画面の「Discord Webhook」に Webhook の URL を入れます（GitHub の Secrets に `PNBA_DISCORD_WEBHOOK_URL` として入れてもよい）。
 通知にアプリへのリンクを付けるなら、GitHub の **Variables** に `PNBA_PUBLIC_URL`（Vercel の URL）を入れます。
 
+### Discord bot で読む（Web 画面なしでも使える）
+
+bot が記事を1本ずつ Discord に投稿します。投稿の 👍 / 👎 を押すと、次の実行のときに取り込まれて選び方に反映されます。
+サーバーの常時起動は不要で、Vercel を使わず Discord だけで使うこともできます。手順は **[Discord bot の設定](docs/DISCORD.md)** へ。
+bot を設定すると、上の Webhook の通知は送りません。
+
 ### 配信の時刻を変える
 
 `.github/workflows/daily.yml` の `cron` を書き換えます。時刻は UTC（日本時間 − 9 時間）です。
@@ -107,6 +113,9 @@ AI を呼ぶのは1日2回です。
 | `PNBA_GITHUB_TOKEN` | Vercel | 「今すぐ集める」用（任意） |
 | `PNBA_GITHUB_REPO` / `PNBA_GITHUB_REF` | Vercel | 起動するリポジトリとブランチ（通常は不要） |
 | `PNBA_DISCORD_WEBHOOK_URL` | GitHub Secrets | Discord 通知（任意。設定画面の値より優先） |
+| `PNBA_DISCORD_BOT_TOKEN` | GitHub Secrets | Discord bot のトークン（任意） |
+| `PNBA_DISCORD_CHANNEL_ID` | GitHub Variables | bot が投稿するチャンネルの ID（任意） |
+| `PNBA_INTERESTS` | GitHub Variables | あなたの関心（任意。設定画面の値より優先） |
 | `PNBA_PUBLIC_URL` | GitHub Variables | 通知に載せるアプリの URL（任意） |
 | `PNBA_GEMINI_MODEL` | GitHub Variables | 使うモデル（既定 `gemini-flash-latest`） |
 | `PNBA_TZ` | 両方 | タイムゾーン（既定 `Asia/Tokyo`） |

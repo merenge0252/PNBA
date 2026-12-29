@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS pnba_articles (
     feedback    TEXT NOT NULL DEFAULT '',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Discord bot で投稿したメッセージと、そこから最後に取り込んだ 👍/👎
+ALTER TABLE pnba_articles ADD COLUMN IF NOT EXISTS discord_message_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE pnba_articles ADD COLUMN IF NOT EXISTS discord_feedback TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS pnba_articles_day ON pnba_articles(day);
 
 CREATE TABLE IF NOT EXISTS pnba_seen_urls (

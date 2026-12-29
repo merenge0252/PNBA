@@ -38,6 +38,9 @@ GEMINI_MODEL = _env("PNBA_GEMINI_MODEL", "gemini-flash-latest")
 LLM_TIMEOUT = int(_env("PNBA_LLM_TIMEOUT", "300"))
 
 DISCORD_WEBHOOK_URL = _env("PNBA_DISCORD_WEBHOOK_URL")
+DISCORD_BOT_TOKEN = _env("PNBA_DISCORD_BOT_TOKEN")
+DISCORD_CHANNEL_ID = _env("PNBA_DISCORD_CHANNEL_ID")
+INTERESTS = _env("PNBA_INTERESTS")  # あれば設定画面の「あなたの関心」より優先（Web を使わない場合用）
 PUBLIC_URL = _env("PNBA_PUBLIC_URL")
 
 WINDOW_H = 48          # 何時間以内の記事を集めるか

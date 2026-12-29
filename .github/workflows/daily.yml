@@ -41,6 +41,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PNBA_DISCORD_WEBHOOK_URL: ${{ secrets.PNBA_DISCORD_WEBHOOK_URL }}
+          PNBA_DISCORD_BOT_TOKEN: ${{ secrets.PNBA_DISCORD_BOT_TOKEN }}
+          PNBA_DISCORD_CHANNEL_ID: ${{ vars.PNBA_DISCORD_CHANNEL_ID }}
+          PNBA_INTERESTS: ${{ vars.PNBA_INTERESTS }}
           PNBA_PUBLIC_URL: ${{ vars.PNBA_PUBLIC_URL }}
           PNBA_GEMINI_MODEL: ${{ vars.PNBA_GEMINI_MODEL }}
           PNBA_TZ: ${{ vars.PNBA_TZ }}

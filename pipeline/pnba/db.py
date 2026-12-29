@@ -107,6 +107,32 @@ def feedback_examples(n=15):
     return ups, downs
 
 
+# ---------- Discord bot ----------
+
+def discord_pending(day):
+    with connect() as con:
+        return con.execute("SELECT * FROM pnba_articles WHERE day=%s AND discord_message_id='' "
+                           "ORDER BY top DESC, score DESC", (day,)).fetchall()
+
+
+def set_discord_message(aid, message_id) -> None:
+    with connect() as con:
+        con.execute("UPDATE pnba_articles SET discord_message_id=%s WHERE id=%s", (message_id, aid))
+
+
+def discord_posted(days=14):
+    """最近 Discord に出した記事（👍/👎 を見に行く対象）。"""
+    with connect() as con:
+        return con.execute("SELECT id, discord_message_id, discord_feedback FROM pnba_articles "
+                           "WHERE discord_message_id<>'' AND created_at > now() - make_interval(days => %s)",
+                           (days,)).fetchall()
+
+
+def set_discord_feedback(aid, value) -> None:
+    with connect() as con:
+        con.execute("UPDATE pnba_articles SET feedback=%s, discord_feedback=%s WHERE id=%s", (value, value, aid))
+
+
 # ---------- 実行記録 ----------
 
 def start_run(day, trigger) -> int:
