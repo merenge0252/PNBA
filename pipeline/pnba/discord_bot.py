@@ -4,6 +4,7 @@
 DB が無いときは、チャンネルの投稿そのものを配信履歴と 👍/👎 の記録として使う（history）。
 """
 import datetime
+import re
 import time
 import urllib.parse
 
@@ -57,7 +58,7 @@ def build_embed(a):
     embed = {
         "title": ((STAR if a.get("top") else "") + (a.get("headline") or a["title"]))[:256],
         "description": "\n\n".join(p for p in parts if p)[:4000],
-        "footer": {"text": (a.get("category") or "ニュース")[:2000]},
+        "footer": {"text": (a.get("category") or "ニュース")[:2000] + (f" · {a['position']}" if a.get("position") else "")},
     }
     if source:
         embed["author"] = {"name": source[:256]}
@@ -74,14 +75,18 @@ def _post(a) -> str:
 
 
 def _add_buttons(message_id) -> None:
-    for emoji in (UP, DOWN):
-        _call("PUT", _messages(f"/{message_id}/reactions/{urllib.parse.quote(emoji)}/@me"))
+    """👍/👎 を付ける。付けられなくても記事は届いているので、配信は続ける。"""
+    try:
+        for emoji in (UP, DOWN):
+            _call("PUT", _messages(f"/{message_id}/reactions/{urllib.parse.quote(emoji)}/@me"))
+    except DiscordError as e:
+        log(f"[discord] 👍/👎 を付けられません（配信は続ける）: {str(e)[:300]}")
 
 
 def post_all(picks) -> None:
-    """全部投稿する。失敗したら例外（DB なしのとき用）。"""
-    for a in picks:
-        _add_buttons(_post(a))
+    """全部投稿する。失敗したら例外（DB なしのとき用）。何本目かをフッターに残し、途中で止まったことを次の実行で分かるようにする。"""
+    for i, a in enumerate(picks, 1):
+        _add_buttons(_post({**a, "position": f"{i}/{len(picks)}"}))
     log(f"[discord] {len(picks)}本を投稿")
 
 
@@ -96,8 +101,14 @@ def _pages():
         before = page[-1]["id"]
 
 
+def _remaining(embed) -> int:
+    """フッターの「何本目/全体」から、この投稿のあとに残っていた本数。書いていなければ 0。"""
+    m = re.search(r" · (\d+)/(\d+)$", (embed.get("footer") or {}).get("text") or "")
+    return max(0, int(m.group(2)) - int(m.group(1))) if m else 0
+
+
 def history():
-    """この bot が過去に投稿した記事を新しい順に返す: {day, urls, headline, feedback}。"""
+    """この bot が過去に投稿した記事を新しい順に返す: {day, urls, headline, feedback, remaining}。"""
     me = _call("GET", "/users/@me")["id"]
     out = []
     for page in _pages():
@@ -108,7 +119,7 @@ def history():
             urls = {u for u in (e.get("url"), (e.get("author") or {}).get("url")) if u}
             day = datetime.datetime.fromisoformat(m["timestamp"]).astimezone(config.TZ).date().isoformat()
             out.append({"day": day, "urls": urls, "headline": (e.get("title") or "").removeprefix(STAR),
-                        "feedback": read_reaction(m)})
+                        "feedback": read_reaction(m), "remaining": _remaining(e)})
     return out
 
 

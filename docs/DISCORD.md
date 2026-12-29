@@ -84,7 +84,9 @@ Actions の赤い × の実行を開き、`run` のログを見ます。
 
 | ログ | 直し方 |
 |---|---|
-| `DATABASE_URL が設定されていません` | `PNBA_DISCORD_BOT_TOKEN`（Secrets）か `PNBA_DISCORD_CHANNEL_ID`（Variables）が無い。名前と置き場所を確認 |
+| `DATABASE_URL が設定されていません` | `PNBA_DISCORD_BOT_TOKEN`（Secrets）と `PNBA_DISCORD_CHANNEL_ID`（Variables）が両方とも無い。名前と置き場所を確認 |
+| `PNBA_DISCORD_… が設定されていません` | 書かれている名前の設定だけが無い。名前と置き場所を確認 |
+| `👍/👎 を付けられません` | 記事は届く。bot にリアクションの追加とメッセージ履歴を読む権限を付ける |
 | `GEMINI_API_KEY が設定されていません` | Secrets の名前を確認 |
 | `Discord API エラー 401` | トークンが違う。Reset Token で作り直して上書き |
 | `Discord API エラー 403` | bot がチャンネルを見られない、または権限が足りない。チャンネルの権限に bot を追加 |

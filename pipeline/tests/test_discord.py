@@ -193,3 +193,46 @@ def test_nodb_per_day(nodb, monkeypatch):
     _fake_pipeline(monkeypatch, ["https://e.com/0", "https://e.com/3"])
     monkeypatch.setattr(config, "PER_DAY", 1)
     assert len(pipeline.run()) == 1
+
+
+def test_nodb_second_schedule_sends_the_rest(nodb, monkeypatch):
+    from pnba import discord_bot, pipeline
+    _fake_pipeline(monkeypatch, ["https://e.com/0", "https://e.com/3"])
+    nodb.fail_after = 1
+    with pytest.raises(discord_bot.DiscordError):
+        pipeline.run(trigger="schedule")
+    assert nodb.titles() == ["⭐ H0"]
+    nodb.fail_after = None
+    assert len(pipeline.run(trigger="schedule")) == 1
+    assert nodb.titles() == ["⭐ H0", "H3"]
+    assert pipeline.run(trigger="schedule") is None
+
+
+def test_nodb_reaction_failure_does_not_stop_posts(nodb, monkeypatch):
+    from pnba import discord_bot, pipeline
+    _fake_pipeline(monkeypatch, ["https://e.com/0", "https://e.com/3"])
+    ok = nodb.request
+    monkeypatch.setattr(discord_bot.requests, "request", lambda method, *a, **k: (
+        Resp(403, {"message": "Missing Permissions"}) if method == "PUT" else ok(method, *a, **k)))
+    pipeline.run()
+    assert nodb.titles() == ["⭐ H0", "H3"]
+
+
+def test_missing_one_discord_setting_is_named(env, monkeypatch):
+    from pnba import config, db
+    monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "tok")
+    with pytest.raises(db.DBError, match="PNBA_DISCORD_CHANNEL_ID"):
+        db.init()
+
+
+@pytest.mark.parametrize("charset", ["utf-8", "shift_jis"])
+def test_body_without_charset_header(env, monkeypatch, charset):
+    from pnba import fetch
+    text = "新幹線の運賃が来年四月から改定される。対象は東京と新大阪の間で、値上げ幅は平均で三パーセントになる。" * 5
+    html = f'<html><head><meta charset="{charset}"></head><body><article><p>{text}</p></article></body></html>'
+    r = fetch.requests.Response()
+    r.status_code, r._content, r.encoding = 200, html.encode(charset), "ISO-8859-1"
+    r.headers["Content-Type"] = "text/html"
+    monkeypatch.setattr(fetch.requests, "get", lambda *a, **k: r)
+    assert "新幹線の運賃" in fetch.fetch_body({"url": "https://e.com/1"})["body"]

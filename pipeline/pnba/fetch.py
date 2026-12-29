@@ -38,7 +38,8 @@ def fetch_body(a):
             if real != a["url"]:
                 a["gnews_url"], a["url"] = a["url"], real
         r = requests.get(a["url"], headers=UA, timeout=20)
-        html = r.text if r.ok else ""
+        # 文字コードがヘッダーに無いと r.text は文字化けするので、バイト列のまま渡して本文から判定させる
+        html = (r.text if "charset" in r.headers.get("Content-Type", "").lower() else r.content) if r.ok else ""
         text = trafilatura.extract(html, include_comments=False, include_tables=False) if html else ""
         a["body"] = (text or "")[:config.BODY_CHARS]
     except Exception as e:

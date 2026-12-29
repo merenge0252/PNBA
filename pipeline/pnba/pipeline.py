@@ -22,10 +22,15 @@ def select(arts, ctx, sources, per_day, seen=()):
 def run_without_db(trigger="manual", dry_run=False):
     """DB なし（Discord 専用）の1回分。配信履歴と 👍/👎 はチャンネルの投稿から読む。"""
     past = discord_bot.history() if discord_bot.enabled() else []
-    if trigger == "schedule" and any(p["day"] == db.today() for p in past):
-        log("[run] 今日の分は配信済み")
-        return None
     s = settings.defaults()
+    per_day = config.PER_DAY or s["per_day"]
+    latest = next((p for p in past if p["day"] == db.today()), None)
+    if trigger == "schedule" and latest:
+        if not latest["remaining"]:
+            log("[run] 今日の分は配信済み")
+            return None
+        per_day = latest["remaining"]  # 前の実行が途中で止まったので、残りの本数だけ送る
+        log(f"[run] 前の実行で送れなかった {per_day}本を選び直す")
     seen = {u for p in past for u in p["urls"]}
     arts = [a for a in collect(s["sources"]) if a["url"] not in seen]
     log(f"[run] 収集 {len(arts)}件（配信済みを除く）")
@@ -33,7 +38,7 @@ def run_without_db(trigger="manual", dry_run=False):
         return []
     ups, downs = ([p["headline"] for p in past if p["feedback"] == v][:15] for v in ("up", "down"))
     ctx = curate.user_context(config.INTERESTS or s["interests"], (ups, downs))
-    picks = select(arts, ctx, s["sources"], config.PER_DAY or s["per_day"], seen)
+    picks = select(arts, ctx, s["sources"], per_day, seen)
     if not dry_run:
         discord_bot.post_all(picks)
     log(f"[run] 配信 {len(picks)}本")
