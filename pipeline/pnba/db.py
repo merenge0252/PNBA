@@ -25,7 +25,8 @@ def today() -> str:
 @contextmanager
 def connect():
     if not config.DATABASE_URL:
-        raise DBError("DATABASE_URL が設定されていません（GitHub の Secrets に入れてください）")
+        raise DBError("DATABASE_URL が設定されていません（GitHub の Secrets に入れてください。Discord だけで使うなら、"
+                      "代わりに PNBA_DISCORD_BOT_TOKEN と PNBA_DISCORD_CHANNEL_ID を入れてください）")
     # prepare_threshold=None: Neon の接続プーラー（PgBouncer）でも動くように
     with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, prepare_threshold=None,
                          connect_timeout=30) as con:

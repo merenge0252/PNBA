@@ -7,12 +7,47 @@ from .fetch import fetch_body
 from .log import log
 
 
+def select(arts, ctx, sources, per_day, seen=()):
+    """収集した記事から配信する記事を選ぶ。seen は、元記事の URL に戻したあとでもう一度配信済みを除くため。"""
+    cands = curate.shortlist(arts, ctx, sources)
+    log(f"[run] 候補 {len(cands)}本")
+    if not cands:
+        return []
+    with ThreadPoolExecutor(8) as pool:
+        cands = [a for a in pool.map(fetch_body, cands) if a["url"] not in seen]
+    log(f"[run] 本文あり {sum(bool(a.get('body')) for a in cands)}本")
+    return curate.finalize(cands, ctx, sources, per_day) if cands else []
+
+
+def run_without_db(trigger="manual", dry_run=False):
+    """DB なし（Discord 専用）の1回分。配信履歴と 👍/👎 はチャンネルの投稿から読む。"""
+    past = discord_bot.history() if discord_bot.enabled() else []
+    if trigger == "schedule" and any(p["day"] == db.today() for p in past):
+        log("[run] 今日の分は配信済み")
+        return None
+    s = settings.defaults()
+    seen = {u for p in past for u in p["urls"]}
+    arts = [a for a in collect(s["sources"]) if a["url"] not in seen]
+    log(f"[run] 収集 {len(arts)}件（配信済みを除く）")
+    if not arts:
+        return []
+    ups, downs = ([p["headline"] for p in past if p["feedback"] == v][:15] for v in ("up", "down"))
+    ctx = curate.user_context(config.INTERESTS or s["interests"], (ups, downs))
+    picks = select(arts, ctx, s["sources"], config.PER_DAY or s["per_day"], seen)
+    if not dry_run:
+        discord_bot.post_all(picks)
+    log(f"[run] 配信 {len(picks)}本")
+    return picks
+
+
 def run(trigger="manual", dry_run=False):
     """1回実行して、選んだ記事のリストを返す。
 
     trigger="schedule" のときは、自動配信が止められている日・今日の分がもう成功している日は何もせず None を返す。
     dry_run は保存も通知もしない。
     """
+    if not config.DATABASE_URL and (discord_bot.enabled() or dry_run):
+        return run_without_db(trigger, dry_run)
     day = db.today()
     if not dry_run:
         db.init()
@@ -41,16 +76,7 @@ def run(trigger="manual", dry_run=False):
         if not dry_run:
             discord_bot.sync_feedback()
         ctx = curate.user_context(config.INTERESTS or s["interests"])
-        cands = curate.shortlist(arts, ctx, s["sources"])
-        log(f"[run] 候補 {len(cands)}本")
-        if not cands:
-            if run_id:
-                db.finish_run(run_id, "empty", collected, 0, "候補が0本でした")
-            return []
-        with ThreadPoolExecutor(8) as pool:
-            cands = list(pool.map(fetch_body, cands))
-        log(f"[run] 本文あり {sum(bool(a.get('body')) for a in cands)}本")
-        picks = curate.finalize(cands, ctx, s["sources"], int(s["per_day"]))
+        picks = select(arts, ctx, s["sources"], config.PER_DAY or int(s["per_day"]), seen)
         if dry_run:
             return picks
         db.save_articles(picks, day)

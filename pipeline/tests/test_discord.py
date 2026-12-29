@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 from urllib.parse import unquote
@@ -24,14 +25,19 @@ class FakeDiscord:
         self.messages, self.fail_after, self.rate_limit_once = [], None, False
 
     def request(self, method, url, headers=None, json=None, params=None, timeout=None):
-        assert headers["Authorization"] == "Bot tok" and "/channels/42/messages" in url
+        assert headers["Authorization"] == "Bot tok"
+        if url.endswith("/users/@me"):
+            return Resp(200, {"id": "7"})
+        assert "/channels/42/messages" in url
         if self.rate_limit_once:
             self.rate_limit_once = False
             return Resp(429, {"retry_after": 0})
         if method == "POST":
             if self.fail_after is not None and len(self.messages) >= self.fail_after:
                 return Resp(500, {"message": "down"})
-            self.messages.append({"id": str(1000 + len(self.messages)), "embeds": json["embeds"], "reactions": []})
+            self.messages.append({"id": str(1000 + len(self.messages)), "embeds": json["embeds"], "reactions": [],
+                                  "author": {"id": "7"},
+                                  "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()})
             return Resp(200, self.messages[-1])
         if method == "PUT":
             mid, emoji = re.search(r"/messages/(\d+)/reactions/([^/]+)/@me", url).groups()
@@ -62,7 +68,7 @@ def test_embed(env):
     from pnba.discord_bot import build_embed
     e = build_embed({"url": "https://e.com/1", "title": "t", "headline": "h", "facts": "f", "why_me": "w",
                      "action": "", "deadline": "2026-12-31", "category": "AI", "publisher": "p", "top": True})
-    assert e["title"] == "⭐ h" and e["url"] == "https://e.com/1" and e["footer"]["text"] == "AI / p"
+    assert e["title"] == "⭐ h" and e["url"] == "https://e.com/1" and e["footer"]["text"] == "AI" and e["author"] == {"name": "p"}
     assert "w" in e["description"] and "2026-12-31" in e["description"] and "できること" not in e["description"]
     assert "url" not in build_embed({"url": "javascript:x", "title": "t"})
 
@@ -117,3 +123,73 @@ def test_interests_env_wins(dbenv, monkeypatch):
     monkeypatch.setattr(config, "INTERESTS", "盆栽の話")
     pipeline.run()
     assert "盆栽の話" in calls[0]
+
+
+# ---------- DB なし（Discord 専用） ----------
+
+@pytest.fixture()
+def nodb(fake, monkeypatch):
+    from pnba import config, db
+    monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(db.psycopg, "connect", lambda *a, **k: pytest.fail("DB に接続した"))
+    return fake
+
+
+def test_nodb_run_dedupes_and_learns(nodb, monkeypatch):
+    from pnba import pipeline
+    calls = _fake_pipeline(monkeypatch, ["https://e.com/0", "https://e.com/3"])
+    pipeline.run(trigger="schedule")
+    assert nodb.titles() == ["⭐ H0", "H3"]
+    assert pipeline.run(trigger="schedule") is None  # 今日の分は済んでいる
+    nodb.press(0, "👍")
+    nodb.press(1, "👎")
+    nodb.messages.append({"id": "5000", "author": {"id": "99"}, "embeds": [], "reactions": [],
+                          "timestamp": "2026-01-01T00:00:00+00:00"})  # 人の投稿は無視する
+    pipeline.run()
+    assert "https://e.com/0" not in calls[-2] and "https://e.com/1" in calls[-2]
+    ups, downs = calls[-1].split("過去に 👍 した記事")[1].split("過去に 👎 した記事")
+    assert "H0" in ups and "⭐" not in ups and "H3" in downs.split("候補記事")[0]
+
+
+def test_nodb_yesterday_does_not_block_schedule(nodb, monkeypatch):
+    from pnba import pipeline
+    _fake_pipeline(monkeypatch, ["https://e.com/0"])
+    pipeline.run()
+    nodb.messages[0]["timestamp"] = "2026-01-01T00:00:00+00:00"
+    assert pipeline.run(trigger="schedule") is not None
+
+
+def test_nodb_google_news_dedupe(nodb, monkeypatch):
+    from pnba import pipeline
+    calls = _fake_pipeline(monkeypatch, ["https://real.example/0"])
+    real = {"https://e.com/0": "https://real.example/0", "https://e.com/1": "https://real.example/0"}
+    monkeypatch.setattr(pipeline, "fetch_body", lambda a: {
+        **a, "body": "本文", **({"url": real[a["url"]], "gnews_url": a["url"]} if a["url"] in real else {})})
+    pipeline.run()
+    assert len(nodb.messages) == 1
+    pipeline.run()
+    sent = nodb.messages[0]["embeds"][0]["author"]["url"]
+    assert f'"{sent}"' not in calls[-2]           # Google ニュースの URL で除く
+    assert "real.example" not in calls[-1]        # 別リンクでも、元記事が同じなら除く
+
+
+def test_nodb_history_reads_older_pages(nodb):
+    from pnba import discord_bot
+    for i in range(150):
+        discord_bot._post({"url": f"https://e.com/{i}", "title": f"t{i}"})
+    assert len(discord_bot.history()) == 150
+
+
+def test_nodb_post_failure_is_error(nodb, monkeypatch):
+    from pnba import discord_bot, pipeline
+    _fake_pipeline(monkeypatch, ["https://e.com/0"])
+    nodb.fail_after = 0
+    with pytest.raises(discord_bot.DiscordError):
+        pipeline.run()
+
+
+def test_nodb_per_day(nodb, monkeypatch):
+    from pnba import config, pipeline
+    _fake_pipeline(monkeypatch, ["https://e.com/0", "https://e.com/3"])
+    monkeypatch.setattr(config, "PER_DAY", 1)
+    assert len(pipeline.run()) == 1

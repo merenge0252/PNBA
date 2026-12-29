@@ -41,6 +41,7 @@ DISCORD_WEBHOOK_URL = _env("PNBA_DISCORD_WEBHOOK_URL")
 DISCORD_BOT_TOKEN = _env("PNBA_DISCORD_BOT_TOKEN")
 DISCORD_CHANNEL_ID = _env("PNBA_DISCORD_CHANNEL_ID")
 INTERESTS = _env("PNBA_INTERESTS")  # あれば設定画面の「あなたの関心」より優先（Web を使わない場合用）
+PER_DAY = int(_env("PNBA_PER_DAY", "0"))  # 1日の本数。0 なら設定画面の値（DB なしなら既定値）
 PUBLIC_URL = _env("PNBA_PUBLIC_URL")
 
 WINDOW_H = 48          # 何時間以内の記事を集めるか

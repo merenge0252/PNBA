@@ -12,6 +12,7 @@ import sys
 
 from . import db, settings
 from .collect import CollectError
+from .discord_bot import DiscordError
 from .llm import LLMError
 
 
@@ -46,7 +47,7 @@ def main(argv=None):
             print("テーブルと初期設定を作りました")
         else:
             p.print_help()
-    except (db.DBError, LLMError, CollectError) as e:
+    except (db.DBError, LLMError, CollectError, DiscordError) as e:
         sys.exit(f"エラー: {e}")
 
 

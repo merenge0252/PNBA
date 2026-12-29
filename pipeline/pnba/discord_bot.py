@@ -1,7 +1,9 @@
 """Discord bot での配信（任意）。記事を1本ずつ投稿し、付いた 👍/👎 を次の実行のときに取り込む。
 
 常時起動のサーバーは使わず、GitHub Actions の実行中に REST API を呼ぶだけ。
+DB が無いときは、チャンネルの投稿そのものを配信履歴と 👍/👎 の記録として使う（history）。
 """
+import datetime
 import time
 import urllib.parse
 
@@ -10,6 +12,7 @@ import requests
 from . import config, db
 from .log import log
 
+STAR = "⭐ "
 API = "https://discord.com/api/v10"
 UP, DOWN = "👍", "👎"
 MAX_PAGES = 5  # 👍/👎 を探しにさかのぼる範囲（1ページ100件）
@@ -25,8 +28,11 @@ def enabled() -> bool:
 
 def _call(method, path, retries=5, **kw):
     for attempt in range(retries + 1):
-        r = requests.request(method, API + path, timeout=15,
-                             headers={"Authorization": f"Bot {config.DISCORD_BOT_TOKEN}"}, **kw)
+        try:
+            r = requests.request(method, API + path, timeout=15,
+                                 headers={"Authorization": f"Bot {config.DISCORD_BOT_TOKEN}"}, **kw)
+        except requests.RequestException as e:
+            raise DiscordError(f"Discord に接続できません: {e}")
         if r.status_code == 429 and attempt < retries:
             time.sleep(min(float(r.json().get("retry_after", 1)), 60) + 0.1)
             continue
@@ -49,13 +55,61 @@ def build_embed(a):
         parts.append(f"**期限** {a['deadline']}")
     source = a.get("publisher") or a.get("source")
     embed = {
-        "title": (("⭐ " if a.get("top") else "") + (a.get("headline") or a["title"]))[:256],
+        "title": ((STAR if a.get("top") else "") + (a.get("headline") or a["title"]))[:256],
         "description": "\n\n".join(p for p in parts if p)[:4000],
-        "footer": {"text": " / ".join(x for x in (a.get("category"), source) if x)[:2000]},
+        "footer": {"text": (a.get("category") or "ニュース")[:2000]},
     }
+    if source:
+        embed["author"] = {"name": source[:256]}
+        if a.get("gnews_url"):  # 元の Google ニュースのリンク。DB なしのとき配信済みの判定にも使う
+            embed["author"]["url"] = a["gnews_url"]
     if a["url"].startswith(("http://", "https://")):
         embed["url"] = a["url"]
     return embed
+
+
+def _post(a) -> str:
+    m = _call("POST", _messages(), json={"embeds": [build_embed(a)], "allowed_mentions": {"parse": []}})
+    return m["id"]
+
+
+def _add_buttons(message_id) -> None:
+    for emoji in (UP, DOWN):
+        _call("PUT", _messages(f"/{message_id}/reactions/{urllib.parse.quote(emoji)}/@me"))
+
+
+def post_all(picks) -> None:
+    """全部投稿する。失敗したら例外（DB なしのとき用）。"""
+    for a in picks:
+        _add_buttons(_post(a))
+    log(f"[discord] {len(picks)}本を投稿")
+
+
+def _pages():
+    """チャンネルの投稿を新しい順に1ページずつ返す。"""
+    before = None
+    for _ in range(MAX_PAGES):
+        page = _call("GET", _messages(), params={"limit": 100, **({"before": before} if before else {})})
+        yield page
+        if len(page) < 100:
+            return
+        before = page[-1]["id"]
+
+
+def history():
+    """この bot が過去に投稿した記事を新しい順に返す: {day, urls, headline, feedback}。"""
+    me = _call("GET", "/users/@me")["id"]
+    out = []
+    for page in _pages():
+        for m in page:
+            if m["author"]["id"] != me or not m.get("embeds"):
+                continue
+            e = m["embeds"][0]
+            urls = {u for u in (e.get("url"), (e.get("author") or {}).get("url")) if u}
+            day = datetime.datetime.fromisoformat(m["timestamp"]).astimezone(config.TZ).date().isoformat()
+            out.append({"day": day, "urls": urls, "headline": (e.get("title") or "").removeprefix(STAR),
+                        "feedback": read_reaction(m)})
+    return out
 
 
 def post_pending(day) -> int:
@@ -65,12 +119,11 @@ def post_pending(day) -> int:
     sent = 0
     try:
         for a in db.discord_pending(day):
-            m = _call("POST", _messages(), json={"embeds": [build_embed(a)], "allowed_mentions": {"parse": []}})
-            db.set_discord_message(a["id"], m["id"])
+            mid = _post(a)
+            db.set_discord_message(a["id"], mid)
             sent += 1
-            for emoji in (UP, DOWN):
-                _call("PUT", _messages(f"/{m['id']}/reactions/{urllib.parse.quote(emoji)}/@me"))
-    except (requests.RequestException, DiscordError) as e:
+            _add_buttons(mid)
+    except DiscordError as e:
         log(f"[discord] 投稿失敗（{sent}本は投稿済み。残りは同じ日の次の実行で送る）: {str(e)[:300]}")
     else:
         log(f"[discord] {sent}本を投稿")
@@ -97,21 +150,16 @@ def sync_feedback() -> int:
     changed = 0
     try:
         waiting = {a["discord_message_id"]: a for a in db.discord_posted()}
-        before = None
-        for _ in range(MAX_PAGES):
-            if not waiting:
-                break
-            page = _call("GET", _messages(), params={"limit": 100, **({"before": before} if before else {})})
+        for page in _pages() if waiting else ():
             for m in page:
                 a = waiting.pop(m["id"], None)
                 value = read_reaction(m) if a else ""
                 if a and value != a["discord_feedback"]:
                     db.set_discord_feedback(a["id"], value)
                     changed += 1
-            if len(page) < 100:
+            if not waiting:
                 break
-            before = page[-1]["id"]
-    except (requests.RequestException, DiscordError) as e:
+    except DiscordError as e:
         log(f"[discord] 👍/👎 の取り込み失敗: {str(e)[:300]}")
     else:
         log(f"[discord] 👍/👎 を{changed}件取り込み")

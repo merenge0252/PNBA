@@ -49,8 +49,9 @@ def categories_text(sources):
     return "\n".join(f"- {k}: {v.get('about', '')}" for k, v in sources["categories"].items())
 
 
-def user_context(interests):
-    ups, downs = db.feedback_examples()
+def user_context(interests, examples=None):
+    """examples は (👍 の見出し, 👎 の見出し)。省略すると DB から読む。"""
+    ups, downs = db.feedback_examples() if examples is None else examples
     return (f"===== 利用者の関心 =====\n{interests.strip() or '(未記入)'}\n\n"
             f"===== 過去に 👍 した記事 =====\n" + ("\n".join(ups) or "(なし)") +
             f"\n\n===== 過去に 👎 した記事 =====\n" + ("\n".join(downs) or "(なし)"))

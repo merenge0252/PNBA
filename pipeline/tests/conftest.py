@@ -17,7 +17,8 @@ def env(monkeypatch):
     """毎テスト設定を読み込み直し、DB を空にする。"""
     monkeypatch.setenv("DATABASE_URL", TEST_DB)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    for k in ("PNBA_DISCORD_WEBHOOK_URL", "PNBA_DISCORD_BOT_TOKEN", "PNBA_DISCORD_CHANNEL_ID", "PNBA_INTERESTS"):
+    for k in ("PNBA_DISCORD_WEBHOOK_URL", "PNBA_DISCORD_BOT_TOKEN", "PNBA_DISCORD_CHANNEL_ID", "PNBA_INTERESTS",
+              "PNBA_PER_DAY"):
         monkeypatch.delenv(k, raising=False)
     import pnba.config
     importlib.reload(pnba.config)
